@@ -79,6 +79,7 @@
       <DependentUpon>Resources.resx</DependentUpon>
     </Compile>
     <Compile Include="Script\Common.cs" />
+    <Compile Include="Script\UpdateGuard.cs" />
     <Compile Include="Script\Constant.cs" />
     <Compile Include="Script\EventHandler.cs" />
     <Compile Include="Screen\Manager.cs">

@@ -8,6 +8,7 @@ using YANF.Script.Service;
 using static Loginside_FYAN_Bot.Properties.Resources;
 using static Loginside_FYAN_Bot.Script.Common;
 using static Loginside_FYAN_Bot.Script.Constant;
+using static Loginside_FYAN_Bot.Script.UpdateGuard;
 using static System.Diagnostics.Process;
 using static System.Drawing.Color;
 using static System.Math;
@@ -27,6 +28,10 @@ internal class Manager : Form
     private readonly Timer _tmrMain;
     private readonly Timer _tmrUp;
     private int _pct;
+    private WebClient _updWc;
+    private UpdateInfo _pendingUpd;
+    private DateTime _updLastProgress;
+    private const int UPD_STALL_SECONDS = 60;
     #endregion
 
     #region Constructors
@@ -85,24 +90,52 @@ internal class Manager : Form
     // Timer update
     private void TmrUpd_Tick(object sender, EventArgs e)
     {
-        if (_pct >= 100)
+        // give up when no data has arrived for UPD_STALL_SECONDS
+        if (_updWc is not null && (DateTime.Now - _updLastProgress).TotalSeconds > UPD_STALL_SECONDS)
         {
             _tmrUp.StopAdv();
+            _updWc.CancelAsync();
+        }
+    }
+
+    // Update download finished: run the installer only if it arrived whole and matches its SHA-256
+    private void Upd_DownloadFileCompleted(object sender, AsyncCompletedEventArgs e)
+    {
+        _tmrUp.StopAdv();
+        _updWc.Dispose();
+        _updWc = null;
+        if (!e.Cancelled && e.Error is null && IsFileSha256(FILE_SETUP_ADR, _pendingUpd.Sha256))
+        {
             StopServ(bot_name, TIME_OUT);
             KillPrcs(app_name);
             _dlvScrService.OffLoader();
             _ = Start(FILE_SETUP_ADR);
             Exit();
+            return;
         }
+        _dlvScrService.OffLoader();
+        try
+        {
+            DelFileAdv(FILE_SETUP_ADR);
+        }
+        catch (Exception)
+        {
+        }
+        _ = MessageBox.Show("Không tải hoặc không kiểm tra được bản cập nhật. Hãy thử lại sau.", "CẬP NHẬT", OK, Error);
+        _tmrMain?.StartAdv();
+        Close();
     }
 
     // Update download progress changed
     private void Upd_DownloadProgressChanged(object sender, DownloadProgressChangedEventArgs e)
     {
+        _updLastProgress = DateTime.Now;
         _pct = e.ProgressPercentage;
+        var received = (e.BytesReceived / 1024d / 1024d).ToString("0.00");
+        var capacity = e.TotalBytesToReceive > 0 ? string.Format("{0} MB / {1} MB", received, (e.TotalBytesToReceive / 1024d / 1024d).ToString("0.00")) : $"{received} MB";
         _ = Invoke((MethodInvoker)delegate
         {
-            _dlvScrService.PublishValue(_pct, string.Format("{0} MB / {1} MB", (e.BytesReceived / 1024d / 1024d).ToString("0.00"), (e.TotalBytesToReceive / 1024d / 1024d).ToString("0.00")), (int)Ceiling(_pct * W_UPDATE_SCR / 100d));
+            _dlvScrService.PublishValue(_pct, capacity, (int)Ceiling(_pct * W_UPDATE_SCR / 100d));
         });
     }
     #endregion
@@ -111,25 +144,25 @@ internal class Manager : Form
     // Is update
     private bool IsUpd()
     {
-        if (IsNetAvail())
+        if (!TryGetUpdate(out var info))
         {
-            using var wc = new WebClient();
-            if (!wc.DownloadString(link_ver).Contains(app_ver))
-            {
-                _tmrMain?.StopAdv();
-                _ = MessageBox.Show($"{bot_name} đã có phiên bản mới!", "CẬP NHẬT", OK, Information);
-                _dlvScrService = new YANUpdScrService();
-                _dlvScrService.OnLoader(this);
-                _pct = 0;
-                _tmrUp.StartAdv();
-                CrtDirAdv(FRNT_PATH);
-                DelFileAdv(FILE_SETUP_ADR);
-                wc.DownloadFileAsync(new Uri(wc.DownloadString(link_app)), FILE_SETUP_ADR);
-                wc.DownloadProgressChanged += Upd_DownloadProgressChanged;
-                return true;
-            }
+            return false;
         }
-        return false;
+        _tmrMain?.StopAdv();
+        _ = MessageBox.Show($"{bot_name} đã có phiên bản mới!", "CẬP NHẬT", OK, Information);
+        _pendingUpd = info;
+        _dlvScrService = new YANUpdScrService();
+        _dlvScrService.OnLoader(this);
+        _pct = 0;
+        _updLastProgress = DateTime.Now;
+        _tmrUp.StartAdv();
+        CrtDirAdv(FRNT_PATH);
+        DelFileAdv(FILE_SETUP_ADR);
+        _updWc = new WebClient();
+        _updWc.DownloadProgressChanged += Upd_DownloadProgressChanged;
+        _updWc.DownloadFileCompleted += Upd_DownloadFileCompleted;
+        _updWc.DownloadFileAsync(info.Url, FILE_SETUP_ADR);
+        return true;
     }
     #endregion
 
