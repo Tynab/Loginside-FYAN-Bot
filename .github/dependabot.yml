@@ -1,0 +1,34 @@
+version: 2
+updates:
+  - package-ecosystem: "nuget"
+    directories:
+      - "/Loginside FYAN Bot"
+      - "/Loginside FYAN Bot GUI"
+      - "/Loginside FYAN Bot Service"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+      time: "18:00"
+      timezone: "Asia/Ho_Chi_Minh"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - ".NET"
+    groups:
+      nuget-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+      nuget-minor-patch:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+      nuget-major:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        update-types:
+          - "major"
