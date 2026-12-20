@@ -84,6 +84,7 @@
     <Reference Include="System.Configuration" />
     <Reference Include="System.Configuration.Install" />
     <Reference Include="System.Core" />
+    <Reference Include="System.Security" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.Management" />
@@ -157,6 +158,9 @@
     </Compile>
     <Compile Include="ServiceMain.Designer.cs">
       <DependentUpon>ServiceMain.cs</DependentUpon>
+    </Compile>
+    <Compile Include="..\Shared\SecretStore.cs">
+      <Link>Script\SecretStore.cs</Link>
     </Compile>
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />

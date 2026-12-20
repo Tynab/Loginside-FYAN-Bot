@@ -1,14 +1,9 @@
 ﻿using OpenQA.Selenium;
 using OpenQA.Selenium.Support.UI;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 using static Loginside_FYAN_Bot_Service.Properties.Resources;
 using static Loginside_FYAN_Bot_Service.Script.Common;
 using static Loginside_FYAN_Bot_Service.Script.Constant;
 using static OpenQA.Selenium.By;
-using static System.Threading.CancellationToken;
-using static System.Threading.Tasks.Task;
 using static System.Threading.Thread;
 
 namespace Loginside_FYAN_Bot_Service.Script.Model;
@@ -27,39 +22,59 @@ internal class FyanBot
 
     #region Methods
     /// <summary>
-    /// Bot check in/out.
+    /// Bot check in/out: try one browser at a time and stop at the first success,
+    /// so the site sees one login and one check in/out, not one per browser.
     /// </summary>
-    internal void BotChk() => new List<ShdwBot>
+    /// <returns>Is success.</returns>
+    internal bool BotChk()
     {
-        new GcBot(this),
-        new FfBot(this),
-        new MeBot(this),
-        new IeBot(this),
-        new CbBot(this)
-    }?.ForEach(x =>
-    {
-        new Thread(() => x?.ShdwBotChk())?.Start();
-        Sleep(TMR_INTVL_DFLT);
-    });
+        foreach (var bot in new ShdwBot[]
+        {
+            new GcBot(this),
+            new FfBot(this),
+            new MeBot(this),
+            new IeBot(this),
+            new CbBot(this)
+        })
+        {
+            if (bot.ShdwBotChk())
+            {
+                return true;
+            }
+        }
+        _logger?.WrInfo(Name, IsCheckIn ? "Check in failed on every browser!" : "Check out failed on every browser!");
+        return false;
+    }
 
     /// <summary>
-    /// Bot change password.
+    /// Bot change password: try one browser at a time and stop at the first success.
     /// </summary>
-    internal void BotPwd()
+    /// <returns>Is success.</returns>
+    internal bool BotPwd()
     {
-        if (new Task<bool>[SHDW_BOT_CNT]
+        foreach (var bot in new ShdwBot[]
         {
-            Run(() => new GcBot().ShdwBotPwd()),
-            Run(() => new FfBot().ShdwBotPwd()),
-            Run(() => new MeBot().ShdwBotPwd()),
-            Run(() => new IeBot().ShdwBotPwd()),
-            Run(() => new CbBot().ShdwBotPwd())
-        }.WaitAnyWithCond(true, None).Result)
+            new GcBot(),
+            new FfBot(),
+            new MeBot(),
+            new IeBot(),
+            new CbBot()
+        })
         {
-            var pwdOld = _appConfig?.Getter(pwd_ins);
-            _appConfig?.Setter(pwd_ins, _appConfig?.Getter(pwd_prev));
-            _appConfig?.Setter(pwd_prev, pwdOld);
+            if (bot.ShdwBotPwd())
+            {
+                // the site now uses the preventive password: swap both in config
+                var pwdOld = _appConfig?.GetSecret(pwd_ins);
+                var pwdNew = _appConfig?.GetSecret(pwd_prev);
+                if (_appConfig?.SetSecret(pwd_ins, pwdNew) != true || _appConfig?.SetSecret(pwd_prev, pwdOld) != true)
+                {
+                    _logger?.WrInfo(Name, "Password changed on the site, but the config could not be saved! The current password is the one set as preventive password. Set it again on the GUI.");
+                }
+                return true;
+            }
         }
+        _logger?.WrInfo(Name, "Password change failed on every browser!");
+        return false;
     }
 
     // Shadow login

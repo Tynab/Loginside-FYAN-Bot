@@ -1,12 +1,14 @@
 ﻿using Loginside_FYAN_Bot_Service.Script;
 using Loginside_FYAN_Bot_Service.Script.Model;
+using System;
 using System.ServiceProcess;
-using System.Timers;
+using System.Threading;
 using static Loginside_FYAN_Bot_Service.Properties.Resources;
 using static Loginside_FYAN_Bot_Service.Script.Common;
 using static Loginside_FYAN_Bot_Service.Script.Constant;
 using static System.DateTime;
 using static System.DayOfWeek;
+using Timer = System.Timers.Timer;
 
 namespace Loginside_FYAN_Bot_Service;
 
@@ -14,8 +16,10 @@ public partial class ServiceMain : ServiceBase
 {
     #region Fields
     private readonly Logger _logger = new();
-    private readonly AppConfig _appConfig = new();
-    private bool _isPwdChgd = false;
+    // kept in a field so it is not garbage collected, and stopped in OnStop
+    private readonly Timer _tmr = new(TMR_INTVL);
+    // 1 while a job runs, so timer ticks never overlap
+    private int _isBusy = 0;
     #endregion
 
     #region Constructors
@@ -26,63 +30,95 @@ public partial class ServiceMain : ServiceBase
     protected override void OnStart(string[] args)
     {
         _logger?.WrInfo(BOT_NAME, "Started!");
-        new Timer
-        {
-            Interval = TMR_INTVL,
-            Enabled = true
-        }.Elapsed += OnTmrBotEvent;
+        _tmr.Elapsed += (_, _) => OnTmrBotEvent();
+        _tmr.Start();
     }
 
-    protected override void OnStop() => _logger?.WrInfo(BOT_NAME, "Stopped!");
+    protected override void OnStop()
+    {
+        _tmr.Stop();
+        _tmr.Dispose();
+        _logger?.WrInfo(BOT_NAME, "Stopped!");
+    }
     #endregion
 
     #region Events
     // On timer bot
-    private void OnTmrBotEvent(object sender, ElapsedEventArgs e)
+    private void OnTmrBotEvent()
     {
-        KillPrcs(cr_prcs);
-        KillPrcs(ge_prcs);
-        KillPrcs(ie_prcs);
-        // for time
-        if (Today.DayOfWeek != Sunday && Now.Hour > 0)
+        // skip this tick while the previous job is still running
+        if (Interlocked.Exchange(ref _isBusy, 1) == 1)
         {
-            if (Now.Hour == HourPrs(GetHourConfig(tmr_in)) && Now.Minute == MinPrs(GetMinConfig(tmr_in)))
+            return;
+        }
+        try
+        {
+            // clean up drivers left by an earlier job (no job is running now)
+            KillPrcs(cr_prcs);
+            KillPrcs(ge_prcs);
+            KillPrcs(ie_prcs);
+            KillPrcs(ME_PRCS);
+            var cfg = new AppConfig();
+            var now = Now;
+            var today = now.ToString("yyyy-MM-dd");
+            // for time
+            if (now.DayOfWeek != Sunday)
             {
-                new FyanBot
+                if (IsDue(now, cfg.Getter(tmr_in)) && cfg.Getter(LAST_CHK_IN) != today)
                 {
-                    IsCheckIn = true
-                }?.BotChk();
+                    // mark first, so a restart during the job does not repeat it
+                    _ = cfg.Setter(LAST_CHK_IN, today);
+                    new FyanBot
+                    {
+                        IsCheckIn = true
+                    }.BotChk();
+                }
+                else if (IsDue(now, cfg.Getter(tmr_out)) && cfg.Getter(LAST_CHK_OUT) != today)
+                {
+                    _ = cfg.Setter(LAST_CHK_OUT, today);
+                    new FyanBot
+                    {
+                        IsCheckIn = false
+                    }.BotChk();
+                }
             }
-            else if (Now.Hour == HourPrs(GetHourConfig(tmr_out)) && Now.Minute == MinPrs(GetMinConfig(tmr_out)))
+            // for date: at most one attempt per month, also across service restarts
+            var month = now.ToString("yyyy-MM");
+            if (now.Day == MinDayPrs(cfg.Getter(day_chg_pwd)) && cfg.Getter(LAST_CHG_PWD) != month)
             {
-                new FyanBot
+                if (cfg.Setter(LAST_CHG_PWD, month))
                 {
-                    IsCheckIn = false
-                }?.BotChk();
+                    _ = new FyanBot().BotPwd();
+                }
+                else
+                {
+                    _logger?.WrInfo(BOT_NAME, "Password change skipped: config can't be saved!");
+                }
             }
         }
-        // for date
-        if (!_isPwdChgd && Today.Day == MinDayPrs(_appConfig?.Getter(day_chg_pwd)))
+        catch (Exception ex)
         {
-            new FyanBot()?.BotPwd();
-            _isPwdChgd = true;
+            // System.Timers.Timer hides exceptions, so log them here
+            _logger?.WrErr($"{BOT_NAME} error", ex);
+        }
+        finally
+        {
+            _ = Interlocked.Exchange(ref _isBusy, 0);
         }
     }
     #endregion
 
     #region Methods
-    // Get hour from config
-    private string GetHourConfig(string key)
+    // Is the set time (HH:mm) reached within the run window
+    private static bool IsDue(DateTime now, string hhmm)
     {
-        var rslt = _appConfig?.Getter(key)?.Split(':')[0];
-        return int.TryParse(rslt, out var _) ? rslt : "00";
-    }
-
-    // Get minute from config
-    private string GetMinConfig(string key)
-    {
-        var rslt = _appConfig?.Getter(key)?.Split(':')[1];
-        return int.TryParse(rslt, out var _) ? rslt : "00";
+        var parts = hhmm?.Split(':');
+        if (parts?.Length != 2 || !int.TryParse(parts[0], out var hour) || !int.TryParse(parts[1], out var min) || hour is < 0 or > 23 || min is < 0 or > 59)
+        {
+            return false;
+        }
+        var set = now.Date.AddHours(hour).AddMinutes(min);
+        return now >= set && now < set.AddMinutes(RUN_WINDOW_MIN);
     }
     #endregion
 }

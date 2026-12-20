@@ -6,7 +6,8 @@ internal abstract class ShdwBot : FyanBot
     /// <summary>
     /// Shadow bot check in/out.
     /// </summary>
-    protected internal abstract void ShdwBotChk();
+    /// <returns>Is success.</returns>
+    protected internal abstract bool ShdwBotChk();
 
     /// <summary>
     /// Shadow bot change password.
