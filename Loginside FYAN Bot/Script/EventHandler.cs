@@ -12,7 +12,11 @@ internal static class EventHandler
     /// </summary>
     internal static void OnTmrMainEvent(object sender, EventArgs e)
     {
-        mMgr ??= new Manager((Timer)sender);
+        // the manager closes itself when there is no update, which disposes it: make a new one
+        if (mMgr is null || mMgr.IsDisposed)
+        {
+            mMgr = new Manager((Timer)sender);
+        }
         mMgr.Show();
     }
 }

@@ -29,13 +29,13 @@ internal class CbBot : ShdwBot
     #endregion
 
     #region Overridden
-    protected internal override void ShdwBotChk()
+    protected internal override bool ShdwBotChk()
     {
         var acctIns = new AccountInside
         {
             Id = _appConfig?.Getter(id_ins),
-            Pwd = _appConfig?.Getter(pwd_ins),
-            SecKey = _appConfig?.Getter(sec_key)
+            Pwd = _appConfig?.GetSecret(pwd_ins),
+            SecKey = _appConfig?.GetSecret(sec_key)
         };
         if (HasVals(acctIns?.Id, acctIns?.Pwd, acctIns?.SecKey))
         {
@@ -51,6 +51,7 @@ internal class CbBot : ShdwBot
                 };
                 using IWebDriver drv = new ChromeDriver(CurrentDomain.BaseDirectory, opts);
                 ShdwChkIO(Name, drv, acctIns);
+                return true;
             }
             catch (Exception ex)
             {
@@ -67,6 +68,7 @@ internal class CbBot : ShdwBot
         {
             _logger?.WrInfo(Name, "Missing value!");
         }
+        return false;
     }
 
     protected internal override bool ShdwBotPwd()
@@ -74,9 +76,9 @@ internal class CbBot : ShdwBot
         var acctIns = new AccountInside
         {
             Id = _appConfig?.Getter(id_ins),
-            Pwd = _appConfig?.Getter(pwd_ins),
-            PwdPrev = _appConfig?.Getter(pwd_prev),
-            SecKey = _appConfig?.Getter(sec_key)
+            Pwd = _appConfig?.GetSecret(pwd_ins),
+            PwdPrev = _appConfig?.GetSecret(pwd_prev),
+            SecKey = _appConfig?.GetSecret(sec_key)
         };
         if (HasVals(acctIns?.Id, acctIns?.Pwd, acctIns?.PwdPrev, acctIns?.SecKey))
         {

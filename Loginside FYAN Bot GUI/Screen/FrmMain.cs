@@ -65,6 +65,23 @@ public partial class FrmMain : Form
     {
         // sound
         SND_NEXT?.Play();
+        // check passwords first, so nothing is saved when one is invalid
+        var sPwd = txtPwd?.String;
+        if (!IsVldPwd(sPwd))
+        {
+            _ = MsgEPwdFail();
+            txtPwd?.ResetText();
+            txtPwd?.Select();
+            return;
+        }
+        var sPwdPrev = txtPwdPrev?.String;
+        if (!IsVldPwd(sPwdPrev))
+        {
+            _ = MsgEPwdFail();
+            txtPwdPrev?.ResetText();
+            txtPwdPrev?.Select();
+            return;
+        }
         // main
         var isScs = true;
         // set timer in
@@ -82,45 +99,23 @@ public partial class FrmMain : Form
             isScs = isScs && _appConfig.Setter(id_ins, sId);
             Default.Id_Ins = sId;
         }
-        // set secret key
+        // set secret key (encrypted, only in the service config)
         var sSecKey = txtSecKey?.String;
         if (sSecKey.HasVal())
         {
-            isScs = isScs && _appConfig.Setter(sec_key, sSecKey);
-            Default.Sec_Key = sSecKey;
+            isScs = isScs && _appConfig.SetSecret(sec_key, sSecKey);
         }
         // set day changed
         var dayChgPwd = nbDayChgPwd?.Value.ToString();
         isScs = isScs && _appConfig.Setter(day_chg_pwd, dayChgPwd);
         Default.Day_Chg_Pwd = dayChgPwd;
-        // set password
-        var sPwd = txtPwd?.String;
-        if (IsVldPwd(sPwd))
-        {
-            isScs = isScs && _appConfig.Setter(pwd_ins, sPwd);
-            Default.Pwd_Ins = sPwd;
-        }
-        else
-        {
-            _ = MsgEPwdFail();
-            txtPwd?.ResetText();
-            txtPwd?.Select();
-            return;
-        }
-        // set password preventive
-        var sPwdPrev = txtPwdPrev?.String;
-        if (IsVldPwd(sPwdPrev))
-        {
-            isScs = isScs && _appConfig.Setter(pwd_prev, sPwdPrev);
-            Default.Pwd_Prev = sPwdPrev;
-        }
-        else
-        {
-            _ = MsgEPwdFail();
-            txtPwdPrev?.ResetText();
-            txtPwdPrev?.Select();
-            return;
-        }
+        // set passwords (encrypted, only in the service config)
+        isScs = isScs && _appConfig.SetSecret(pwd_ins, sPwd);
+        isScs = isScs && _appConfig.SetSecret(pwd_prev, sPwdPrev);
+        // remove plain copies kept by older versions in the user settings
+        Default.Pwd_Ins = string.Empty;
+        Default.Pwd_Prev = string.Empty;
+        Default.Sec_Key = string.Empty;
         // apply
         isScs = isScs && RstServ(bot_name, TIME_OUT);
         if (isScs)
@@ -211,9 +206,9 @@ public partial class FrmMain : Form
         nbOutHour.Value = Max(GetHourConfig(tmr_out), GetHourConfigLocal(Default.Tmr_Out));
         nbOutMin.Value = Max(GetMinConfig(tmr_out), GetMinConfigLocal(Default.Tmr_Out));
         txtId.String = _appConfig?.Getter(id_ins).Dflt4(Default.Id_Ins);
-        txtPwd.String = _appConfig?.Getter(pwd_ins).Dflt4(Default.Pwd_Ins);
-        txtSecKey.String = _appConfig?.Getter(sec_key).Dflt4(Default.Sec_Key);
-        txtPwdPrev.String = _appConfig?.Getter(pwd_prev).Dflt4(Default.Pwd_Prev);
+        txtPwd.String = _appConfig?.GetSecret(pwd_ins).Dflt4(Default.Pwd_Ins);
+        txtSecKey.String = _appConfig?.GetSecret(sec_key).Dflt4(Default.Sec_Key);
+        txtPwdPrev.String = _appConfig?.GetSecret(pwd_prev).Dflt4(Default.Pwd_Prev);
         var dayChgPwd = _appConfig?.Getter(day_chg_pwd).Dflt4(Default.Day_Chg_Pwd);
         nbDayChgPwd.Value = !dayChgPwd.HasVal() ? DFLT_DAY : dayChgPwd.IntPrs(DFLT_DAY);
         pnlMain?.Select();

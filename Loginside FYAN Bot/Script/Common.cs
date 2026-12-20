@@ -6,7 +6,6 @@ using static Loginside_FYAN_Bot.Properties.Resources;
 using static Loginside_FYAN_Bot.Script.Constant;
 using static System.Diagnostics.Process;
 using static System.IO.Directory;
-using static System.Net.NetworkInformation.IPStatus;
 using static System.ServiceProcess.ServiceControllerStatus;
 using static System.Threading.Thread;
 using static System.TimeSpan;
@@ -23,18 +22,7 @@ internal static class Common
     /// Check internet connection.
     /// </summary>
     /// <returns>Connection state.</returns>
-    internal static bool IsNetAvail()
-    {
-        try
-        {
-            var buffer = new byte[32];
-            return new Ping().Send(link_base, TIME_OUT, buffer, new PingOptions()).Status == Success;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
+    internal static bool IsNetAvail() => NetworkInterface.GetIsNetworkAvailable();
     #endregion
 
     #region Window

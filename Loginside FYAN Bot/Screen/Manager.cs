@@ -26,7 +26,10 @@ internal class Manager : Form
     private IYANDlvScrService _dlvScrService;
     private readonly Timer _tmrMain;
     private readonly Timer _tmrUp;
+    // kept while the download runs (a "using" would dispose it before the async download ends)
+    private WebClient _wc;
     private int _pct;
+    private bool _isDownloaded;
     #endregion
 
     #region Constructors
@@ -85,7 +88,8 @@ internal class Manager : Form
     // Timer update
     private void TmrUpd_Tick(object sender, EventArgs e)
     {
-        if (_pct >= 100)
+        // install only once the file is complete (progress can reach 100% before the file is written)
+        if (_isDownloaded)
         {
             _tmrUp.StopAdv();
             StopServ(bot_name, TIME_OUT);
@@ -105,32 +109,80 @@ internal class Manager : Form
             _dlvScrService.PublishValue(_pct, string.Format("{0} MB / {1} MB", (e.BytesReceived / 1024d / 1024d).ToString("0.00"), (e.TotalBytesToReceive / 1024d / 1024d).ToString("0.00")), (int)Ceiling(_pct * W_UPDATE_SCR / 100d));
         });
     }
+
+    // Update download completed
+    private void Upd_DownloadFileCompleted(object sender, AsyncCompletedEventArgs e)
+    {
+        _wc?.Dispose();
+        _wc = null;
+        if (e.Error is null && !e.Cancelled)
+        {
+            _isDownloaded = true;
+            return;
+        }
+        // failed: drop the partial file and go back to checking later
+        _tmrUp.StopAdv();
+        DelFileAdv(FILE_SETUP_ADR);
+        _dlvScrService?.OffLoader();
+        _ = MessageBox.Show($"Không tải được bản cập nhật!\n{e.Error?.Message}", "LỖI", OK, Error);
+        _tmrMain?.StartAdv();
+        Close();
+    }
     #endregion
 
     #region Methods
     // Is update
     private bool IsUpd()
     {
-        if (IsNetAvail())
+        try
         {
-            using var wc = new WebClient();
-            if (!wc.DownloadString(link_ver).Contains(app_ver))
+            if (!IsNetAvail())
             {
-                _tmrMain?.StopAdv();
-                _ = MessageBox.Show($"{bot_name} đã có phiên bản mới!", "CẬP NHẬT", OK, Information);
-                _dlvScrService = new YANUpdScrService();
-                _dlvScrService.OnLoader(this);
-                _pct = 0;
-                _tmrUp.StartAdv();
-                CrtDirAdv(FRNT_PATH);
-                DelFileAdv(FILE_SETUP_ADR);
-                wc.DownloadFileAsync(new Uri(wc.DownloadString(link_app)), FILE_SETUP_ADR);
-                wc.DownloadProgressChanged += Upd_DownloadProgressChanged;
-                return true;
+                return false;
             }
+            _wc = new WebClient();
+            // update only when the published version is newer (a text match takes "2.0.10" for "2.0.1")
+            if (!System.Version.TryParse(_wc.DownloadString(link_ver)?.Trim(), out var verNew) || verNew <= System.Version.Parse(app_ver))
+            {
+                _wc.Dispose();
+                _wc = null;
+                return false;
+            }
+            // download only from this app's own GitHub releases, over HTTPS
+            if (!Uri.TryCreate(_wc.DownloadString(link_app)?.Trim(), UriKind.Absolute, out var uriApp) || !IsTrustedSetupUri(uriApp))
+            {
+                _wc.Dispose();
+                _wc = null;
+                return false;
+            }
+            _tmrMain?.StopAdv();
+            _ = MessageBox.Show($"{bot_name} đã có phiên bản mới!", "CẬP NHẬT", OK, Information);
+            _dlvScrService = new YANUpdScrService();
+            _dlvScrService.OnLoader(this);
+            _pct = 0;
+            _isDownloaded = false;
+            _tmrUp.StartAdv();
+            CrtDirAdv(FRNT_PATH);
+            DelFileAdv(FILE_SETUP_ADR);
+            _wc.DownloadProgressChanged += Upd_DownloadProgressChanged;
+            _wc.DownloadFileCompleted += Upd_DownloadFileCompleted;
+            _wc.DownloadFileAsync(uriApp, FILE_SETUP_ADR);
+            return true;
         }
-        return false;
+        catch (Exception)
+        {
+            // no network, server error, bad file: try again on a later tick
+            _wc?.Dispose();
+            _wc = null;
+            _tmrMain?.StartAdv();
+            return false;
+        }
     }
+
+    // Setup file must come from this app's GitHub releases over HTTPS
+    private static bool IsTrustedSetupUri(Uri uri) => uri.Scheme == Uri.UriSchemeHttps
+        && uri.Host.Equals(UPD_HOST, StringComparison.OrdinalIgnoreCase)
+        && uri.AbsolutePath.StartsWith(UPD_PATH, StringComparison.OrdinalIgnoreCase);
     #endregion
 
     #region Design

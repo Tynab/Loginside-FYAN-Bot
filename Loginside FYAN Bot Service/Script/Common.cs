@@ -1,15 +1,11 @@
 ﻿using OtpNet;
 using System;
-using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using static Loginside_FYAN_Bot_Service.Script.Constant;
 using static OtpNet.Base32Encoding;
 using static System.Diagnostics.Process;
-using static System.Threading.CancellationTokenSource;
-using static System.Threading.Tasks.Task;
-using static System.Threading.Tasks.TaskStatus;
 using static System.Threading.Thread;
 
 namespace Loginside_FYAN_Bot_Service.Script;
@@ -54,29 +50,7 @@ internal static class Common
     internal static int MinDayPrs(string s)
     {
         _ = int.TryParse(s, out var rslt);
-        return rslt is > 1 and < 28 ? rslt : DFLT_DAY;
-    }
-
-    /// <summary>
-    /// Parse to hour.
-    /// </summary>
-    /// <param name="s">String</param>
-    /// <returns>Valid hour.</returns>
-    internal static int HourPrs(string s)
-    {
-        _ = int.TryParse(s, out var rslt);
-        return rslt is > 0 and < 24 ? rslt : 0;
-    }
-
-    /// <summary>
-    /// Parse to minute.
-    /// </summary>
-    /// <param name="s">String.</param>
-    /// <returns>Valid minute</returns>
-    internal static int MinPrs(string s)
-    {
-        _ = int.TryParse(s, out var rslt);
-        return rslt is > 0 and < 60 ? rslt : 0;
+        return rslt is >= 1 and <= 28 ? rslt : DFLT_DAY;
     }
     #endregion
 
@@ -88,55 +62,34 @@ internal static class Common
     internal static void KillPrcs(string name)
     {
         // normal close
-        var procs = GetProcessesByName(name);
-        foreach (var proc in procs)
+        foreach (var proc in GetProcessesByName(name))
         {
             if (!proc.CloseMainWindow())
             {
                 Sleep(TMR_INTVL_DFLT);
-                proc?.Kill();
+                TryKill(proc);
             }
         }
         Sleep(TMR_INTVL_DFLT * 10);
         // kill
-        procs = GetProcessesByName(name);
-        foreach (var proc in procs)
+        foreach (var proc in GetProcessesByName(name))
         {
             Sleep(TMR_INTVL_DFLT);
-            proc?.Kill();
+            TryKill(proc);
         }
     }
-    #endregion
 
-    #region Task
-    /// <summary>
-    /// Wait any with condition.
-    /// </summary>
-    /// <typeparam name="T">Datatype.</typeparam>
-    /// <param name="tasks">Tasks.</param>
-    /// <param name="goodRslt">Good result.</param>
-    /// <param name="cancTk">Cancellation token.</param>
-    /// <returns>First task complete with condition.</returns>
-    internal static async Task<T> WaitAnyWithCond<T>(this IEnumerable<Task<T>> tasks, T goodRslt, CancellationToken cancTk)
+    // Kill a process that may already have exited
+    private static void TryKill(Process proc)
     {
-        using var cts = CreateLinkedTokenSource(cancTk);
-        var taskList = new List<Task<T>>(tasks);
-        var completedTask = default(Task<T>);
-        while (taskList?.Count > 0)
+        try
         {
-            var curCmpl = await WhenAny(taskList).ConfigureAwait(false);
-            if (curCmpl?.Status == RanToCompletion && curCmpl.Result.Equals(goodRslt))
-            {
-                completedTask = curCmpl;
-                cts?.Cancel();
-                break;
-            }
-            else
-            {
-                _ = (taskList?.Remove(curCmpl));
-            }
+            proc?.Kill();
         }
-        return completedTask != null ? completedTask.Result : default;
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+        {
+            // already exited or access denied: nothing to clean up
+        }
     }
     #endregion
 }
